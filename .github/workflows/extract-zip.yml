@@ -1,0 +1,64 @@
+name: Extract ZIP
+
+# Upload file .zip ke folder paling atas (root) repo, workflow ini otomatis:
+# mengekstrak isinya ke root repo (menimpa file lama), menghapus zip-nya, lalu commit.
+# Jika repo tersambung ke Vercel, deploy ikut jalan otomatis setelah commit.
+on:
+  push:
+    paths:
+      - '*.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: extract-zip
+  cancel-in-progress: false
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil repo
+        uses: actions/checkout@v4
+
+      - name: Ekstrak semua zip di root
+        run: |
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then
+            echo "Tidak ada file zip di root. Selesai."
+            exit 0
+          fi
+          for z in "${zips[@]}"; do
+            echo "Mengekstrak: $z"
+            tmp=$(mktemp -d)
+            unzip -q -o "$z" -d "$tmp"
+            rm -rf "$tmp/__MACOSX"
+            entries=("$tmp"/*)
+            # Kalau zip berisi satu folder saja, pakai isi folder itu
+            if [ ${#entries[@]} -eq 1 ] && [ -d "${entries[0]}" ]; then
+              src="${entries[0]}"
+            else
+              src="$tmp"
+            fi
+            # Jangan pernah menimpa folder git dan workflow
+            rm -rf "$src/.git" "$src/.github"
+            cp -a "$src"/. .
+            rm -f "$z"
+            rm -rf "$tmp"
+          done
+
+      - name: Commit hasil ekstrak
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Tidak ada perubahan."
+            exit 0
+          fi
+          git commit -m "Ekstrak ZIP otomatis"
+          git push
+          
